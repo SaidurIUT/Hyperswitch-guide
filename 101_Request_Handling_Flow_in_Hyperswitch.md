@@ -1,4 +1,3 @@
-
 # Hyperswitch Request Flow
 
 This document explains the request handling flow in Hyperswitch, from the moment a REST API call is made to the point where a response is sent back. This guide is intended for developers who have experience with other web frameworks and want to understand the architecture of Hyperswitch.
@@ -95,7 +94,59 @@ pub fn mk_app(
 }
 ```
 
-## 3. Route Handling: `router/src/routes/`
+## 3. Route Definition: `router/src/routes/app.rs`
+
+The `routes` module (`crates/router/src/routes/`) contains the handlers for the different API endpoints. The `crates/router/src/routes/app.rs` file is where the routes are actually defined and associated with their respective handlers. This file defines a `server` function for each resource (e.g., `Payments`, `Refunds`, `MerchantAccount`, etc.). These `server` functions use `actix-web`'s `web::scope` to group related routes together and then define the specific routes using `web::resource` and the HTTP method macros (e.g., `web::get()`, `web::post()`).
+
+For example, the `MerchantConnectorAccount` service is defined as follows:
+
+```rust
+// crates/router/src/routes/app.rs
+
+#[cfg(all(any(feature = "olap", feature = "oltp"), feature = "v1"))]
+impl MerchantConnectorAccount {
+    pub fn server(state: AppState) -> Scope {
+        let mut route = web::scope("/account").app_data(web::Data::new(state));
+
+        #[cfg(feature = "olap")]
+        {
+            use super::admin::*;
+
+            route = route
+                .service(
+                    web::resource("/connectors/verify")
+                        .route(web::post().to(super::verify_connector::payment_connector_verify)),
+                )
+                .service(
+                    web::resource("/{merchant_id}/connectors")
+                        .route(web::post().to(connector_create))
+                        .route(web::get().to(connector_list)),
+                )
+                .service(
+                    web::resource("/{merchant_id}/connectors/{merchant_connector_id}")
+                        .route(web::get().to(connector_retrieve))
+                        .route(web::post().to(connector_update))
+                        .route(web::delete().to(connector_delete)),
+                );
+        }
+        #[cfg(feature = "oltp")]
+        {
+            route = route.service(
+                web::resource("/payment_methods")
+                    .route(web::get().to(payment_methods::list_payment_method_api)),
+            );
+        }
+        route
+    }
+}
+```
+
+This code shows that:
+
+- The base path for the `MerchantConnectorAccount` service is `/account`.
+- The route for creating a connector is `/{merchant_id}/connectors`, and it handles `POST` requests with the `connector_create` function.
+
+## 4. Route Handling: `router/src/routes/`
 
 The `routes` module (`crates/router/src/routes/`) contains the handlers for the different API endpoints. For example, `crates/router/src/routes/payments.rs` defines the handlers for payment-related requests.
 
@@ -137,7 +188,7 @@ pub async fn payments_create(
 
 The handler function typically calls `api::server_wrap`, which is a utility function that handles common tasks like authentication, logging, and error handling. The core business logic is passed as a closure to `api::server_wrap`.
 
-## 4. Core Logic: `router/src/core/`
+## 5. Core Logic: `router/src/core/`
 
 The `core` module (`crates/router/src/core/`) contains the main business logic of the application. For example, `crates/router/src/core/payments.rs` contains the logic for creating, confirming, and capturing payments.
 
@@ -181,7 +232,7 @@ where
 }
 ```
 
-## 5. Connector Integration: `hyperswitch_connectors/src/connectors/`
+## 6. Connector Integration: `hyperswitch_connectors/src/connectors/`
 
 The `hyperswitch_connectors` crate contains the implementations for the different payment connectors. Each connector implements the `ConnectorIntegration` trait, which defines a common interface for interacting with the connector.
 
@@ -240,7 +291,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
 }
 ```
 
-## 6. External Service Communication: `router/src/services/api.rs`
+## 7. External Service Communication: `router/src/services/api.rs`
 
 The `services::api` module (`crates/router/src/services/api.rs`) is responsible for making the actual API calls to the external services. The `execute_connector_processing_step` function in this module is the one that builds the request, sends it to the connector, and handles the response.
 
